@@ -67,8 +67,8 @@ impl Aggregator {
 }
 
 pub fn merge_snapshots(snaps: &[Arc<Snapshot>], top_n: usize) -> Summary {
-    let bids = take_top_n(snaps, |s| &s.bids, |a, b| a > b, top_n);
-    let asks = take_top_n(snaps, |s| &s.asks, |a, b| a < b, top_n);
+    let bids = take_top_n(snaps, |s| &s.bids, |incoming, current| incoming > current, top_n);
+    let asks = take_top_n(snaps, |s| &s.asks, |incoming, current| incoming < current, top_n);
     let spread = match (asks.first(), bids.first()) {
         (Some(a), Some(b)) => Some(a.price - b.price),
         _ => None,
@@ -77,9 +77,9 @@ pub fn merge_snapshots(snaps: &[Arc<Snapshot>], top_n: usize) -> Summary {
 }
 
 fn take_top_n<S>(
-    snaps: &[Arc<Snapshot>],
+    snapshots: &[Arc<Snapshot>],
     select: S,
-    better: impl Fn(f64, f64) -> bool,
+    comes_first: impl Fn(f64, f64) -> bool,
     top_n: usize,
 ) -> Vec<Level>
 where
@@ -91,7 +91,7 @@ where
     while out.len() < top_n {
         let mut chosen: Option<usize> = None;
         let mut chosen_price: f64 = 0.0;
-        for (i, snap) in snaps.iter().enumerate() {
+        for (i, snap) in snapshots.iter().enumerate() {
             let levels = select(snap);
             let Some(level) = levels.get(cursors[i]) else { continue };
             match chosen {
@@ -99,7 +99,7 @@ where
                     chosen = Some(i);
                     chosen_price = level.price;
                 }
-                Some(_) if better(level.price, chosen_price) => {
+                Some(_) if comes_first(level.price, chosen_price) => {
                     chosen = Some(i);
                     chosen_price = level.price;
                 }
@@ -108,7 +108,7 @@ where
         }
         match chosen {
             Some(i) => {
-                let levels = select(&snaps[i]);
+                let levels = select(&snapshots[i]);
                 out.push(levels[cursors[i]]);
                 cursors[i] += 1;
             }
