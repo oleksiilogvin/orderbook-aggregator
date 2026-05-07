@@ -67,8 +67,8 @@ impl Aggregator {
 }
 
 pub fn merge_snapshots(snaps: &[Arc<Snapshot>], top_n: usize) -> Summary {
-    let bids = top_k(snaps, |s| &s.bids, |a, b| a > b, top_n);
-    let asks = top_k(snaps, |s| &s.asks, |a, b| a < b, top_n);
+    let bids = take_top_n(snaps, |s| &s.bids, |a, b| a > b, top_n);
+    let asks = take_top_n(snaps, |s| &s.asks, |a, b| a < b, top_n);
     let spread = match (asks.first(), bids.first()) {
         (Some(a), Some(b)) => Some(a.price - b.price),
         _ => None,
@@ -76,7 +76,7 @@ pub fn merge_snapshots(snaps: &[Arc<Snapshot>], top_n: usize) -> Summary {
     Summary { spread, bids, asks }
 }
 
-fn top_k<S>(
+fn take_top_n<S>(
     snaps: &[Arc<Snapshot>],
     select: S,
     better: impl Fn(f64, f64) -> bool,
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn truncates_to_top_n() {
+    fn truncates_to_take_top_n() {
         let binance_snap = snap(
             &[
                 (ExchangeId::Binance, 100.0, 1.0),
