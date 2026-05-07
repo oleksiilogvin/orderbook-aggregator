@@ -26,7 +26,6 @@ Available flags:
 |---|---|---|
 | `--pair` | `ethbtc` | Trading pair. Accepts `ETH/BTC`, `eth-btc`, `ETHBTC`, etc. (slashes/dashes/underscores stripped, lowercased). |
 | `--grpc-port` | `50051` | TCP port the gRPC server listens on (binds `0.0.0.0`). |
-| `--min-interval-ms` | `15` | Minimum gap between successive `Summary` emissions. Lower = lower latency, higher = less duplicate work. |
 | `--broadcast-capacity` | `64` | Per-subscriber buffer capacity. If a subscriber falls this far behind, lagged summaries are dropped (subscriber stays connected). |
 | `--log-level` | `info` | `tracing` env filter. Override via `RUST_LOG` environment variable. |
 
@@ -71,8 +70,9 @@ All parsers, the merge logic, the spread computation, the proto conversion, and 
 
 ## Design notes
 
-- **No sort on ingestion.** Both WS endpoints (`<pair>@depth20@100ms` on Binance, `order_book_<pair>` on Bitstamp) deliver pre-sorted snapshots. Per-exchange state is held in an `ArcSwapOption<Snapshot>` and overwritten on each frame.
-- **Coalesce, don't debounce.** A `tokio::sync::Notify` wakes the emitter task on every ingest. The emitter merges, broadcasts, then sleeps `--min-interval-ms`. Bursts collapse, idle is silent. Latency stays near the minimum interval; CPU stays flat when the books are quiet.
+- **No sort on ingestion.** Both WS endpoints (`<pair>@depth20@100ms` on Binance, `order_book_<pair>` on Bitstamp) deliver pre-sorted snapshots. Per-exchange state is held in an `ArcSwapOption<LiveSnapshot>` (the snapshot plus its ingest `Instant`) and overwritten on each frame.
+- **Event-driven emission.** A `tokio::sync::Notify` wakes the emitter task on every ingest; it merges, broadcasts, and waits again. With both feeds at 100 ms cadence the emit rate sits naturally around 50 ms, so no explicit rate-limit floor is applied — adding more or faster feeds in the future would be the trigger to introduce one.
+- **Stale snapshots are filtered.** Each merge skips per-exchange snapshots whose `received_at` is older than `STALE_AFTER` (5 s). If one exchange dies after delivering data, its last known book stops contributing to the broadcast view within 5 s; once it reconnects, the next ingest replaces the stale slot.
 - **Merge, don't sort.** A two-pointer k-way merge over the per-exchange sorted lists extracts the top 10 each side in `O(top_n × num_exchanges)` time. No heap, no sort.
 - **Fan-out via `broadcast`.** Each gRPC `BookSummary` RPC subscribes a fresh `broadcast::Receiver`, so every connected client sees every emitted summary. Lagged subscribers are silently skipped (top-of-book is a "latest matters" feed, not a log).
 - **Spread.** Computed as `asks[0].price - bids[0].price`. Negative spreads (cross-book) are emitted as-is — they're a real signal across venues. The proto schema's `spread` field is non-optional `double`; when either side is empty (an exchange just disconnected, no snapshots yet), `0.0` is emitted; clients should gate spread display on non-empty `bids`/`asks`.
@@ -95,5 +95,4 @@ build.rs                     # tonic-build for proto
 
 ## Limitations
 
-- Stale-snapshot eviction: if one exchange disconnects, its last snapshot remains in state until the reconnect delivers a fresh frame. For a long outage this can mean a "stuck" side. Could be addressed by tagging snapshots with an ingest timestamp and clearing past a grace period.
-- End-to-end test against mocked WS servers is not included; correctness is covered by inline unit tests for each layer plus live smoke testing.
+- The 5 s staleness threshold is a hard-coded const. If you need a different value for a slower-cadence venue, expose it as a CLI flag.

@@ -32,9 +32,9 @@ async fn main() -> Result<()> {
         .parse()
         .context("parse listen address")?;
 
-    info!(pair = %pair, %addr, min_interval_ms = config.min_interval_ms, "starting orderbook-aggregator");
+    info!(pair = %pair, %addr, "starting orderbook-aggregator");
 
-    let aggregator = Aggregator::new(config.min_interval(), config.broadcast_capacity);
+    let aggregator = Aggregator::new(config.broadcast_capacity);
 
     spawn_exchange(ExchangeId::Binance, Binance::new(pair.clone()), aggregator.clone());
     spawn_exchange(ExchangeId::Bitstamp, Bitstamp::new(pair.clone()), aggregator.clone());

@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use anyhow::{Result, bail};
 use clap::Parser;
 
@@ -12,9 +10,6 @@ pub struct Config {
     #[arg(long, default_value_t = 50051)]
     pub grpc_port: u16,
 
-    #[arg(long, default_value_t = 15)]
-    pub min_interval_ms: u64,
-
     #[arg(long, default_value_t = 64)]
     pub broadcast_capacity: usize,
 
@@ -23,10 +18,6 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn min_interval(&self) -> Duration {
-        Duration::from_millis(self.min_interval_ms)
-    }
-
     pub fn normalised_pair(&self) -> Result<String> {
         let normalised: String = self
             .pair
@@ -52,7 +43,6 @@ mod tests {
         Config {
             pair: pair.to_owned(),
             grpc_port: 50051,
-            min_interval_ms: 15,
             broadcast_capacity: 64,
             log_level: "info".to_owned(),
         }

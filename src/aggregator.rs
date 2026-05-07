@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
 use tokio::sync::{Notify, broadcast, mpsc};
@@ -8,22 +8,26 @@ use tracing::trace;
 use crate::book::{ExchangeId, Level, NUM_EXCHANGES, Snapshot, Summary};
 
 pub const TOP_N: usize = 10;
+pub const STALE_AFTER: Duration = Duration::from_secs(5);
+
+struct LiveSnapshot {
+    snapshot: Arc<Snapshot>,
+    received_at: Instant,
+}
 
 pub struct Aggregator {
-    state: [ArcSwapOption<Snapshot>; NUM_EXCHANGES],
+    state: [ArcSwapOption<LiveSnapshot>; NUM_EXCHANGES],
     notify: Notify,
     summaries_tx: broadcast::Sender<Summary>,
-    min_interval: Duration,
 }
 
 impl Aggregator {
-    pub fn new(min_interval: Duration, broadcast_capacity: usize) -> Arc<Self> {
+    pub fn new(broadcast_capacity: usize) -> Arc<Self> {
         let (summaries_tx, _rx) = broadcast::channel(broadcast_capacity);
         Arc::new(Self {
-            state: std::array::from_fn(|_| ArcSwapOption::<Snapshot>::default()),
+            state: std::array::from_fn(|_| ArcSwapOption::<LiveSnapshot>::default()),
             notify: Notify::new(),
             summaries_tx,
-            min_interval,
         })
     }
 
@@ -40,7 +44,10 @@ impl Aggregator {
     }
 
     pub fn ingest(&self, id: ExchangeId, snap: Snapshot) {
-        self.state[id.index()].store(Some(Arc::new(snap)));
+        self.state[id.index()].store(Some(Arc::new(LiveSnapshot {
+            snapshot: Arc::new(snap),
+            received_at: Instant::now(),
+        })));
         self.notify.notify_one();
     }
 
@@ -56,12 +63,21 @@ impl Aggregator {
             let summary = self.merge();
             let _ = self.summaries_tx.send(summary);
             trace!("emitted summary");
-            tokio::time::sleep(self.min_interval).await;
         }
     }
 
     pub fn merge(&self) -> Summary {
-        let snaps: Vec<_> = self.state.iter().filter_map(|s| s.load_full()).collect();
+        self.merge_at(Instant::now())
+    }
+
+    fn merge_at(&self, now: Instant) -> Summary {
+        let snaps: Vec<Arc<Snapshot>> = self
+            .state
+            .iter()
+            .filter_map(|slot| slot.load_full())
+            .filter(|live| now.duration_since(live.received_at) < STALE_AFTER)
+            .map(|live| live.snapshot.clone())
+            .collect();
         merge_snapshots(&snaps, TOP_N)
     }
 }
@@ -217,6 +233,33 @@ mod tests {
         let summary = merge_snapshots(&[binance_snap, bitstamp_snap], 10);
         assert_eq!(summary.bids[0].exchange, ExchangeId::Binance);
         assert_eq!(summary.bids[1].exchange, ExchangeId::Bitstamp);
+    }
+
+    #[test]
+    fn merge_filters_stale_snapshots() {
+        let agg = Aggregator::new(8);
+        let now = Instant::now();
+
+        agg.state[ExchangeId::Binance.index()].store(Some(Arc::new(LiveSnapshot {
+            snapshot: Arc::new(Snapshot {
+                bids: vec![Level::new(ExchangeId::Binance, 100.0, 1.0)],
+                asks: vec![Level::new(ExchangeId::Binance, 101.0, 1.0)],
+            }),
+            received_at: now - STALE_AFTER - Duration::from_millis(1),
+        })));
+        agg.state[ExchangeId::Bitstamp.index()].store(Some(Arc::new(LiveSnapshot {
+            snapshot: Arc::new(Snapshot {
+                bids: vec![Level::new(ExchangeId::Bitstamp, 99.0, 1.0)],
+                asks: vec![Level::new(ExchangeId::Bitstamp, 102.0, 1.0)],
+            }),
+            received_at: now,
+        })));
+
+        let summary = agg.merge_at(now);
+        assert_eq!(summary.bids.len(), 1);
+        assert_eq!(summary.bids[0].exchange, ExchangeId::Bitstamp);
+        assert_eq!(summary.asks.len(), 1);
+        assert_eq!(summary.asks[0].exchange, ExchangeId::Bitstamp);
     }
 
     #[test]
