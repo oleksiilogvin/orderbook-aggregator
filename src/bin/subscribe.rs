@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Parser, ValueEnum};
@@ -8,6 +9,8 @@ use orderbook_aggregator::proto::{
     Empty, Summary, orderbook_aggregator_client::OrderbookAggregatorClient,
 };
 use serde_json::json;
+
+const DIVIDER_WIDTH: usize = 50;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Format {
@@ -39,17 +42,28 @@ async fn main() -> Result<()> {
         .context("BookSummary RPC")?
         .into_inner();
 
+    let start = Instant::now();
+    let mut seq: u64 = 0;
+
     while let Some(item) = stream.next().await {
         let summary = item.context("stream item")?;
+        seq += 1;
+        let elapsed = start.elapsed();
         match args.format {
-            Format::Table => render_table(&summary)?,
-            Format::Json => render_json(&summary)?,
+            Format::Table => render_table(&summary, seq, elapsed)?,
+            Format::Json => render_json(&summary, seq, elapsed)?,
         }
     }
     Ok(())
 }
 
-fn render_json(summary: &Summary) -> Result<()> {
+fn divider(seq: u64, elapsed: Duration) -> String {
+    let body = format!("----- t+{:.3}s  #{} ", elapsed.as_secs_f64(), seq);
+    let dashes = DIVIDER_WIDTH.saturating_sub(body.len());
+    format!("{body}{}", "-".repeat(dashes))
+}
+
+fn render_json(summary: &Summary, seq: u64, elapsed: Duration) -> Result<()> {
     let payload = json!({
         "spread": summary.spread,
         "bids": summary.bids.iter().map(|level| json!({
@@ -64,12 +78,13 @@ fn render_json(summary: &Summary) -> Result<()> {
         })).collect::<Vec<_>>(),
     });
     let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{}", divider(seq, elapsed))?;
     writeln!(stdout, "{payload}")?;
     stdout.flush()?;
     Ok(())
 }
 
-fn render_table(summary: &Summary) -> Result<()> {
+fn render_table(summary: &Summary, seq: u64, elapsed: Duration) -> Result<()> {
     let mut stdout = io::stdout().lock();
     execute!(
         stdout,
@@ -77,6 +92,7 @@ fn render_table(summary: &Summary) -> Result<()> {
         cursor::MoveTo(0, 0)
     )?;
 
+    writeln!(stdout, "{}", divider(seq, elapsed))?;
     writeln!(stdout, "spread: {:.8}", summary.spread)?;
     writeln!(stdout)?;
     writeln!(stdout, "asks (lowest price first):")?;
