@@ -1,4 +1,5 @@
 pub mod binance;
+pub mod bitstamp;
 pub mod book;
 pub mod exchange;
 
