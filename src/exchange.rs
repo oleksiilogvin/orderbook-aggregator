@@ -40,7 +40,7 @@ impl Backoff {
         self.current = self.min;
     }
 
-    pub fn next(&mut self) -> Duration {
+    pub fn next_delay(&mut self) -> Duration {
         let d = self.current;
         self.current = (self.current * 2).min(self.max);
         d
@@ -76,7 +76,7 @@ pub async fn run_with_reconnect<E: Exchange>(exchange: E, out: mpsc::Sender<Snap
                 warn!(exchange = %id, error = %err, "feed errored, reconnecting");
             }
         }
-        let delay = backoff.next();
+        let delay = backoff.next_delay();
         tokio::time::sleep(delay).await;
     }
 }

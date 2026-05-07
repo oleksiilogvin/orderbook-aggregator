@@ -64,13 +64,6 @@ impl Exchange for Binance {
     }
 }
 
-/// Parse a Binance `depth20` partial-book snapshot frame.
-///
-/// Wire shape (top 20):
-/// ```json
-/// { "lastUpdateId": 160, "bids": [["0.0024","10"], ...], "asks": [["0.0026","100"], ...] }
-/// ```
-/// Bids arrive descending, asks ascending — preserved as-is.
 pub fn parse_depth(bytes: &[u8]) -> Result<Snapshot> {
     #[derive(Deserialize)]
     struct Wire<'a> {

@@ -1,5 +1,7 @@
 use std::fmt;
 
+use anyhow::{Context, Result};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExchangeId {
     Binance,
@@ -42,6 +44,16 @@ pub struct Level {
 impl Level {
     pub const fn new(exchange: ExchangeId, price: f64, amount: f64) -> Self {
         Self { exchange, price, amount }
+    }
+
+    /// Parse a `[price, amount]` row as delivered by both exchanges (numbers
+    /// arrive as JSON strings). Tags the resulting `Level` with `exchange`.
+    pub fn parse_pair(exchange: ExchangeId, price: &str, amount: &str) -> Result<Self> {
+        Ok(Self::new(
+            exchange,
+            price.parse::<f64>().with_context(|| format!("price {price}"))?,
+            amount.parse::<f64>().with_context(|| format!("amount {amount}"))?,
+        ))
     }
 }
 

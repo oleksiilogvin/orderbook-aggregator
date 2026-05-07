@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -50,7 +51,7 @@ impl Exchange for Bitstamp {
             .with_context(|| format!("connect bitstamp {WS_URL}"))?;
         let (mut sink, mut stream) = ws.split();
 
-        sink.send(Message::Text(self.subscribe_msg().into()))
+        sink.send(Message::Text(self.subscribe_msg()))
             .await
             .context("bitstamp subscribe send")?;
 
@@ -140,13 +141,7 @@ pub fn parse_message(bytes: &[u8]) -> Result<BitstampMessage> {
 fn to_levels(rows: Vec<[&str; 2]>) -> Result<Vec<Level>> {
     rows.into_iter()
         .take(KEEP_LEVELS)
-        .map(|[p, a]| {
-            Ok(Level::new(
-                ExchangeId::Bitstamp,
-                p.parse::<f64>().with_context(|| format!("price {p}"))?,
-                a.parse::<f64>().with_context(|| format!("amount {a}"))?,
-            ))
-        })
+        .map(|[p, a]| Level::parse_pair(ExchangeId::Bitstamp, p, a))
         .collect()
 }
 
