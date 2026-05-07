@@ -67,8 +67,8 @@ impl Aggregator {
 }
 
 pub fn merge_snapshots(snaps: &[Arc<Snapshot>], top_n: usize) -> Summary {
-    let bids = take_top_n(snaps, |s| &s.bids, |a, b| a > b, top_n);
-    let asks = take_top_n(snaps, |s| &s.asks, |a, b| a < b, top_n);
+    let bids = take_top_n(snaps, |s| &s.bids, comes_first_bid, top_n);
+    let asks = take_top_n(snaps, |s| &s.asks, comes_first_ask, top_n);
     let spread = match (asks.first(), bids.first()) {
         (Some(a), Some(b)) => Some(a.price - b.price),
         _ => None,
@@ -76,10 +76,18 @@ pub fn merge_snapshots(snaps: &[Arc<Snapshot>], top_n: usize) -> Summary {
     Summary { spread, bids, asks }
 }
 
+fn comes_first_bid(a: &Level, b: &Level) -> bool {
+    if a.price == b.price { a.amount > b.amount } else { a.price > b.price }
+}
+
+fn comes_first_ask(a: &Level, b: &Level) -> bool {
+    if a.price == b.price { a.amount > b.amount } else { a.price < b.price }
+}
+
 fn take_top_n<S>(
     snapshots: &[Arc<Snapshot>],
     levels_of: S,
-    comes_first: impl Fn(f64, f64) -> bool,
+    comes_first: impl Fn(&Level, &Level) -> bool,
     n: usize,
 ) -> Vec<Level>
 where
@@ -89,25 +97,20 @@ where
     let mut result = Vec::with_capacity(n);
 
     while result.len() < n {
-        let mut chosen: Option<usize> = None;
-        let mut chosen_price: f64 = 0.0;
+        let mut chosen: Option<(usize, Level)> = None;
         for (i, snap) in snapshots.iter().enumerate() {
             let levels = levels_of(snap);
-            let Some(level) = levels.get(cursors[i]) else { continue };
-            match chosen {
-                None => {
-                    chosen = Some(i);
-                    chosen_price = level.price;
-                }
-                Some(_) if comes_first(level.price, chosen_price) => {
-                    chosen = Some(i);
-                    chosen_price = level.price;
-                }
-                _ => {}
+            let Some(&level) = levels.get(cursors[i]) else { continue };
+            let take = match chosen {
+                None => true,
+                Some((_, current)) => comes_first(&level, &current),
+            };
+            if take {
+                chosen = Some((i, level));
             }
         }
         match chosen {
-            Some(i) => {
+            Some((i, _)) => {
                 let levels = levels_of(&snapshots[i]);
                 result.push(levels[cursors[i]]);
                 cursors[i] += 1;
@@ -208,11 +211,32 @@ mod tests {
     }
 
     #[test]
-    fn ties_broken_by_input_order() {
+    fn ties_broken_by_input_order_when_amount_equal() {
         let binance_snap = snap(&[(ExchangeId::Binance, 100.0, 1.0)], &[]);
         let bitstamp_snap = snap(&[(ExchangeId::Bitstamp, 100.0, 1.0)], &[]);
         let summary = merge_snapshots(&[binance_snap, bitstamp_snap], 10);
         assert_eq!(summary.bids[0].exchange, ExchangeId::Binance);
         assert_eq!(summary.bids[1].exchange, ExchangeId::Bitstamp);
+    }
+
+    #[test]
+    fn equal_price_breaks_by_larger_amount() {
+        let binance_snap = snap(
+            &[(ExchangeId::Binance, 100.0, 1.0)],
+            &[(ExchangeId::Binance, 200.0, 3.0)],
+        );
+        let bitstamp_snap = snap(
+            &[(ExchangeId::Bitstamp, 100.0, 5.0)],
+            &[(ExchangeId::Bitstamp, 200.0, 7.0)],
+        );
+        let summary = merge_snapshots(&[binance_snap, bitstamp_snap], 10);
+
+        assert_eq!(summary.bids[0].exchange, ExchangeId::Bitstamp);
+        assert_eq!(summary.bids[0].amount, 5.0);
+        assert_eq!(summary.bids[1].exchange, ExchangeId::Binance);
+
+        assert_eq!(summary.asks[0].exchange, ExchangeId::Bitstamp);
+        assert_eq!(summary.asks[0].amount, 7.0);
+        assert_eq!(summary.asks[1].exchange, ExchangeId::Binance);
     }
 }
