@@ -13,12 +13,12 @@ use crate::proto::{
 };
 
 pub struct GrpcService {
-    tx: broadcast::Sender<DomainSummary>,
+    summaries_tx: broadcast::Sender<DomainSummary>,
 }
 
 impl GrpcService {
-    pub fn new(tx: broadcast::Sender<DomainSummary>) -> Self {
-        Self { tx }
+    pub fn new(summaries_tx: broadcast::Sender<DomainSummary>) -> Self {
+        Self { summaries_tx }
     }
 }
 
@@ -30,8 +30,8 @@ impl OrderbookAggregator for GrpcService {
         &self,
         _req: Request<Empty>,
     ) -> Result<Response<Self::BookSummaryStream>, Status> {
-        let rx = self.tx.subscribe();
-        debug!(active = self.tx.receiver_count(), "new gRPC subscriber");
+        let rx = self.summaries_tx.subscribe();
+        debug!(active = self.summaries_tx.receiver_count(), "new gRPC subscriber");
         let stream = BroadcastStream::new(rx).filter_map(|r| async move {
             match r {
                 Ok(s) => Some(Ok(domain_to_proto(s))),

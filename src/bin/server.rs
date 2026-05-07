@@ -50,9 +50,9 @@ async fn main() -> Result<()> {
 }
 
 fn spawn_exchange<E: Exchange>(id: ExchangeId, exchange: E, agg: Arc<Aggregator>) {
-    let (tx, rx) = mpsc::channel(32);
-    tokio::spawn(agg.drain(id, rx));
-    tokio::spawn(run_with_reconnect(exchange, tx));
+    let (snap_tx, snap_rx) = mpsc::channel(32);
+    tokio::spawn(agg.drain(id, snap_rx));
+    tokio::spawn(run_with_reconnect(exchange, snap_tx));
 }
 
 fn init_tracing(level: &str) {

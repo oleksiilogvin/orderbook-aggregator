@@ -12,31 +12,31 @@ pub const TOP_N: usize = 10;
 pub struct Aggregator {
     state: [ArcSwapOption<Snapshot>; NUM_EXCHANGES],
     notify: Notify,
-    tx: broadcast::Sender<Summary>,
+    summaries_tx: broadcast::Sender<Summary>,
     min_interval: Duration,
 }
 
 impl Aggregator {
     pub fn new(min_interval: Duration, broadcast_capacity: usize) -> Arc<Self> {
-        let (tx, _rx) = broadcast::channel(broadcast_capacity);
+        let (summaries_tx, _rx) = broadcast::channel(broadcast_capacity);
         Arc::new(Self {
             state: std::array::from_fn(|_| ArcSwapOption::<Snapshot>::default()),
             notify: Notify::new(),
-            tx,
+            summaries_tx,
             min_interval,
         })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Summary> {
-        self.tx.subscribe()
+        self.summaries_tx.subscribe()
     }
 
     pub fn sender(&self) -> broadcast::Sender<Summary> {
-        self.tx.clone()
+        self.summaries_tx.clone()
     }
 
     pub fn subscriber_count(&self) -> usize {
-        self.tx.receiver_count()
+        self.summaries_tx.receiver_count()
     }
 
     pub fn ingest(&self, id: ExchangeId, snap: Snapshot) {
@@ -54,7 +54,7 @@ impl Aggregator {
         loop {
             self.notify.notified().await;
             let summary = self.merge();
-            let _ = self.tx.send(summary);
+            let _ = self.summaries_tx.send(summary);
             trace!("emitted summary");
             tokio::time::sleep(self.min_interval).await;
         }
