@@ -45,11 +45,6 @@ impl OrderbookAggregator for GrpcService {
     }
 }
 
-/// Convert a domain [`Summary`](DomainSummary) into the wire proto type.
-///
-/// `spread` is `Option<f64>` in the domain; the proto schema makes the field
-/// non-optional, so `None` maps to `0.0`. The README documents this so clients
-/// know to gate spread display on `bids.is_empty() || asks.is_empty()`.
 pub fn domain_to_proto(s: DomainSummary) -> PbSummary {
     PbSummary {
         spread: s.spread.unwrap_or(0.0),

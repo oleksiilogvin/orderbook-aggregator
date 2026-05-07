@@ -10,8 +10,6 @@ use crate::book::{ExchangeId, Level, Snapshot};
 use crate::exchange::Exchange;
 
 const WS_URL: &str = "wss://ws.bitstamp.net";
-/// Match Binance's `depth20@100ms` width for symmetric per-exchange state.
-/// Bitstamp delivers 100 per side; truncate at parse time.
 const KEEP_LEVELS: usize = 20;
 
 pub struct Bitstamp {
@@ -96,15 +94,6 @@ pub enum BitstampMessage {
     Other,
 }
 
-/// Parse a Bitstamp websocket frame.
-///
-/// Wire shapes seen on the `order_book_<pair>` channel:
-/// - `{"event":"data","channel":"...","data":{"timestamp":"...","bids":[[p,a],...],"asks":[...]}}`
-/// - `{"event":"bts:subscription_succeeded","channel":"...","data":{}}`
-/// - `{"event":"bts:request_reconnect","data":{...}}`
-///
-/// Bids descend, asks ascend per Bitstamp docs; preserved as-is. Truncated to
-/// [`KEEP_LEVELS`] per side — top-10 merge needs at most that.
 pub fn parse_message(bytes: &[u8]) -> Result<BitstampMessage> {
     #[derive(Deserialize)]
     struct Envelope<'a> {

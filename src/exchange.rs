@@ -6,13 +6,6 @@ use tracing::{info, warn};
 
 use crate::book::{ExchangeId, Snapshot};
 
-/// Driver for a single exchange feed.
-///
-/// Implementations connect to a websocket, parse messages into [`Snapshot`]s,
-/// and forward them through `out`. Each call to [`Exchange::run`] should run a
-/// single connect-parse-forward attempt and return `Ok(())` on graceful close
-/// or `Err` on failure. The outer `run_with_reconnect` wrapper handles backoff
-/// and retries.
 pub trait Exchange: Send + Sync + 'static {
     fn id(&self) -> ExchangeId;
     fn pair(&self) -> &str;
@@ -23,7 +16,6 @@ pub trait Exchange: Send + Sync + 'static {
     ) -> impl std::future::Future<Output = Result<()>> + Send;
 }
 
-/// Exponential backoff bounded between `min` and `max`.
 #[derive(Clone, Copy, Debug)]
 pub struct Backoff {
     current: Duration,
@@ -53,10 +45,6 @@ impl Default for Backoff {
     }
 }
 
-/// Run an exchange driver with automatic reconnect and exponential backoff.
-///
-/// Resets backoff on a successful connection (signalled by `run` returning `Ok`
-/// or running for at least [`STABLE_THRESHOLD`] before erroring).
 pub async fn run_with_reconnect<E: Exchange>(exchange: E, out: mpsc::Sender<Snapshot>) {
     const STABLE_THRESHOLD: Duration = Duration::from_secs(30);
 

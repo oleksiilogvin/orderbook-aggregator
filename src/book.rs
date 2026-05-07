@@ -46,8 +46,6 @@ impl Level {
         Self { exchange, price, amount }
     }
 
-    /// Parse a `[price, amount]` row as delivered by both exchanges (numbers
-    /// arrive as JSON strings). Tags the resulting `Level` with `exchange`.
     pub fn parse_pair(exchange: ExchangeId, price: &str, amount: &str) -> Result<Self> {
         Ok(Self::new(
             exchange,
@@ -57,11 +55,6 @@ impl Level {
     }
 }
 
-/// A single exchange's view of the book.
-///
-/// Invariant: `bids` are in **descending** price order, `asks` in **ascending** price order,
-/// matching the canonical "best first" convention. Producers are responsible for upholding
-/// this; consumers (notably the merge step) rely on it.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub bids: Vec<Level>,
@@ -74,11 +67,6 @@ impl Snapshot {
     }
 }
 
-/// The merged top-of-book view broadcast to gRPC subscribers.
-///
-/// `spread` is `None` when either side is empty (so a meaningful difference cannot be
-/// computed). The gRPC layer maps `None` to `0.0` for the wire (the proto field is
-/// non-optional `double`); see README for rationale.
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
     pub spread: Option<f64>,
