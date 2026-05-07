@@ -80,15 +80,15 @@ fn top_k<S>(
     snaps: &[Arc<Snapshot>],
     select: S,
     better: impl Fn(f64, f64) -> bool,
-    k: usize,
+    top_n: usize,
 ) -> Vec<Level>
 where
     S: Fn(&Snapshot) -> &[Level],
 {
     let mut cursors = [0usize; NUM_EXCHANGES];
-    let mut out = Vec::with_capacity(k);
+    let mut out = Vec::with_capacity(top_n);
 
-    while out.len() < k {
+    while out.len() < top_n {
         let mut chosen: Option<usize> = None;
         let mut chosen_price: f64 = 0.0;
         for (i, snap) in snaps.iter().enumerate() {
@@ -124,41 +124,41 @@ mod tests {
 
     fn snap(bids: &[(ExchangeId, f64, f64)], asks: &[(ExchangeId, f64, f64)]) -> Arc<Snapshot> {
         Arc::new(Snapshot {
-            bids: bids.iter().map(|&(e, p, a)| Level::new(e, p, a)).collect(),
-            asks: asks.iter().map(|&(e, p, a)| Level::new(e, p, a)).collect(),
+            bids: bids.iter().map(|&(exchange, price, amount)| Level::new(exchange, price, amount)).collect(),
+            asks: asks.iter().map(|&(exchange, price, amount)| Level::new(exchange, price, amount)).collect(),
         })
     }
 
     #[test]
     fn merges_two_books_correctly() {
-        let bin = snap(
+        let binance_snap = snap(
             &[(ExchangeId::Binance, 100.0, 1.0), (ExchangeId::Binance, 99.0, 2.0)],
             &[(ExchangeId::Binance, 101.0, 1.0), (ExchangeId::Binance, 102.0, 2.0)],
         );
-        let bts = snap(
+        let bitstamp_snap = snap(
             &[(ExchangeId::Bitstamp, 99.5, 5.0), (ExchangeId::Bitstamp, 98.0, 6.0)],
             &[(ExchangeId::Bitstamp, 101.5, 4.0), (ExchangeId::Bitstamp, 103.0, 3.0)],
         );
-        let s = merge_snapshots(&[bin, bts], 4);
+        let summary = merge_snapshots(&[binance_snap, bitstamp_snap], 4);
 
-        assert_eq!(s.bids.len(), 4);
-        assert_eq!(s.bids[0].price, 100.0);
-        assert_eq!(s.bids[0].exchange, ExchangeId::Binance);
-        assert_eq!(s.bids[1].price, 99.5);
-        assert_eq!(s.bids[1].exchange, ExchangeId::Bitstamp);
-        assert_eq!(s.bids[2].price, 99.0);
-        assert_eq!(s.bids[3].price, 98.0);
+        assert_eq!(summary.bids.len(), 4);
+        assert_eq!(summary.bids[0].price, 100.0);
+        assert_eq!(summary.bids[0].exchange, ExchangeId::Binance);
+        assert_eq!(summary.bids[1].price, 99.5);
+        assert_eq!(summary.bids[1].exchange, ExchangeId::Bitstamp);
+        assert_eq!(summary.bids[2].price, 99.0);
+        assert_eq!(summary.bids[3].price, 98.0);
 
-        assert_eq!(s.asks.len(), 4);
-        assert_eq!(s.asks[0].price, 101.0);
-        assert_eq!(s.asks[1].price, 101.5);
+        assert_eq!(summary.asks.len(), 4);
+        assert_eq!(summary.asks[0].price, 101.0);
+        assert_eq!(summary.asks[1].price, 101.5);
 
-        assert_eq!(s.spread, Some(1.0));
+        assert_eq!(summary.spread, Some(1.0));
     }
 
     #[test]
     fn truncates_to_top_n() {
-        let bin = snap(
+        let binance_snap = snap(
             &[
                 (ExchangeId::Binance, 100.0, 1.0),
                 (ExchangeId::Binance, 99.0, 1.0),
@@ -166,53 +166,53 @@ mod tests {
             ],
             &[],
         );
-        let s = merge_snapshots(&[bin], 2);
-        assert_eq!(s.bids.len(), 2);
-        assert!(s.asks.is_empty());
-        assert!(s.spread.is_none());
+        let summary = merge_snapshots(&[binance_snap], 2);
+        assert_eq!(summary.bids.len(), 2);
+        assert!(summary.asks.is_empty());
+        assert!(summary.spread.is_none());
     }
 
     #[test]
     fn one_exchange_dominates() {
-        let bin = snap(
+        let binance_snap = snap(
             &[(ExchangeId::Binance, 100.0, 1.0), (ExchangeId::Binance, 99.0, 1.0)],
             &[],
         );
-        let bts = snap(
+        let bitstamp_snap = snap(
             &[(ExchangeId::Bitstamp, 50.0, 1.0)],
             &[],
         );
-        let s = merge_snapshots(&[bin, bts], 10);
-        assert_eq!(s.bids.len(), 3);
-        assert_eq!(s.bids[0].exchange, ExchangeId::Binance);
-        assert_eq!(s.bids[1].exchange, ExchangeId::Binance);
-        assert_eq!(s.bids[2].exchange, ExchangeId::Bitstamp);
+        let summary = merge_snapshots(&[binance_snap, bitstamp_snap], 10);
+        assert_eq!(summary.bids.len(), 3);
+        assert_eq!(summary.bids[0].exchange, ExchangeId::Binance);
+        assert_eq!(summary.bids[1].exchange, ExchangeId::Binance);
+        assert_eq!(summary.bids[2].exchange, ExchangeId::Bitstamp);
     }
 
     #[test]
     fn negative_spread_when_books_cross() {
-        let bin = snap(
+        let binance_snap = snap(
             &[(ExchangeId::Binance, 100.0, 1.0)],
             &[(ExchangeId::Binance, 99.5, 1.0)],
         );
-        let s = merge_snapshots(&[bin], 10);
-        assert_eq!(s.spread, Some(-0.5));
+        let summary = merge_snapshots(&[binance_snap], 10);
+        assert_eq!(summary.spread, Some(-0.5));
     }
 
     #[test]
     fn no_snapshots_yields_empty_summary() {
-        let s = merge_snapshots(&[], 10);
-        assert!(s.bids.is_empty());
-        assert!(s.asks.is_empty());
-        assert!(s.spread.is_none());
+        let summary = merge_snapshots(&[], 10);
+        assert!(summary.bids.is_empty());
+        assert!(summary.asks.is_empty());
+        assert!(summary.spread.is_none());
     }
 
     #[test]
     fn ties_broken_by_input_order() {
-        let bin = snap(&[(ExchangeId::Binance, 100.0, 1.0)], &[]);
-        let bts = snap(&[(ExchangeId::Bitstamp, 100.0, 1.0)], &[]);
-        let s = merge_snapshots(&[bin, bts], 10);
-        assert_eq!(s.bids[0].exchange, ExchangeId::Binance);
-        assert_eq!(s.bids[1].exchange, ExchangeId::Bitstamp);
+        let binance_snap = snap(&[(ExchangeId::Binance, 100.0, 1.0)], &[]);
+        let bitstamp_snap = snap(&[(ExchangeId::Bitstamp, 100.0, 1.0)], &[]);
+        let summary = merge_snapshots(&[binance_snap, bitstamp_snap], 10);
+        assert_eq!(summary.bids[0].exchange, ExchangeId::Binance);
+        assert_eq!(summary.bids[1].exchange, ExchangeId::Bitstamp);
     }
 }

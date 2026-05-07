@@ -18,27 +18,27 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cfg = Config::parse();
-    init_tracing(&cfg.log_level);
+    let config = Config::parse();
+    init_tracing(&config.log_level);
 
-    let pair = cfg.normalised_pair()?;
-    let addr: SocketAddr = format!("0.0.0.0:{}", cfg.grpc_port)
+    let pair = config.normalised_pair()?;
+    let addr: SocketAddr = format!("0.0.0.0:{}", config.grpc_port)
         .parse()
         .context("parse listen address")?;
 
-    info!(pair = %pair, %addr, min_interval_ms = cfg.min_interval_ms, "starting orderbook-aggregator");
+    info!(pair = %pair, %addr, min_interval_ms = config.min_interval_ms, "starting orderbook-aggregator");
 
-    let agg = Aggregator::new(cfg.min_interval(), cfg.broadcast_capacity);
+    let aggregator = Aggregator::new(config.min_interval(), config.broadcast_capacity);
 
-    spawn_exchange(ExchangeId::Binance, Binance::new(pair.clone()), agg.clone());
-    spawn_exchange(ExchangeId::Bitstamp, Bitstamp::new(pair.clone()), agg.clone());
+    spawn_exchange(ExchangeId::Binance, Binance::new(pair.clone()), aggregator.clone());
+    spawn_exchange(ExchangeId::Bitstamp, Bitstamp::new(pair.clone()), aggregator.clone());
 
-    tokio::spawn(agg.clone().run_emitter());
+    tokio::spawn(aggregator.clone().run_emitter());
 
-    let svc = GrpcService::new(agg.sender());
+    let service = GrpcService::new(aggregator.sender());
 
     Server::builder()
-        .add_service(OrderbookAggregatorServer::new(svc))
+        .add_service(OrderbookAggregatorServer::new(service))
         .serve_with_shutdown(addr, async {
             tokio::signal::ctrl_c().await.ok();
             info!("ctrl-c received, shutting down");
@@ -49,9 +49,9 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-fn spawn_exchange<E: Exchange>(id: ExchangeId, exchange: E, agg: Arc<Aggregator>) {
+fn spawn_exchange<E: Exchange>(id: ExchangeId, exchange: E, aggregator: Arc<Aggregator>) {
     let (snap_tx, snap_rx) = mpsc::channel(32);
-    tokio::spawn(agg.drain(id, snap_rx));
+    tokio::spawn(aggregator.drain(id, snap_rx));
     tokio::spawn(run_with_reconnect(exchange, snap_tx));
 }
 

@@ -130,7 +130,7 @@ pub fn parse_message(bytes: &[u8]) -> Result<BitstampMessage> {
 fn to_levels(rows: Vec<[&str; 2]>) -> Result<Vec<Level>> {
     rows.into_iter()
         .take(KEEP_LEVELS)
-        .map(|[p, a]| Level::parse_pair(ExchangeId::Bitstamp, p, a))
+        .map(|[price, amount]| Level::parse_pair(ExchangeId::Bitstamp, price, amount))
         .collect()
 }
 

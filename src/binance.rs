@@ -76,7 +76,7 @@ pub fn parse_depth(bytes: &[u8]) -> Result<Snapshot> {
     let w: Wire = serde_json::from_slice(bytes)?;
     let to_levels = |rows: Vec<[&str; 2]>| -> Result<Vec<Level>> {
         rows.into_iter()
-            .map(|[p, a]| Level::parse_pair(ExchangeId::Binance, p, a))
+            .map(|[price, amount]| Level::parse_pair(ExchangeId::Binance, price, amount))
             .collect()
     };
     Ok(Snapshot {

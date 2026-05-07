@@ -49,27 +49,27 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-fn render_json(s: &Summary) -> Result<()> {
-    let v = json!({
-        "spread": s.spread,
-        "bids": s.bids.iter().map(|l| json!({
-            "exchange": l.exchange,
-            "price": l.price,
-            "amount": l.amount,
+fn render_json(summary: &Summary) -> Result<()> {
+    let payload = json!({
+        "spread": summary.spread,
+        "bids": summary.bids.iter().map(|level| json!({
+            "exchange": level.exchange,
+            "price": level.price,
+            "amount": level.amount,
         })).collect::<Vec<_>>(),
-        "asks": s.asks.iter().map(|l| json!({
-            "exchange": l.exchange,
-            "price": l.price,
-            "amount": l.amount,
+        "asks": summary.asks.iter().map(|level| json!({
+            "exchange": level.exchange,
+            "price": level.price,
+            "amount": level.amount,
         })).collect::<Vec<_>>(),
     });
     let mut stdout = io::stdout().lock();
-    writeln!(stdout, "{v}")?;
+    writeln!(stdout, "{payload}")?;
     stdout.flush()?;
     Ok(())
 }
 
-fn render_table(s: &Summary) -> Result<()> {
+fn render_table(summary: &Summary) -> Result<()> {
     let mut stdout = io::stdout().lock();
     execute!(
         stdout,
@@ -77,7 +77,7 @@ fn render_table(s: &Summary) -> Result<()> {
         cursor::MoveTo(0, 0)
     )?;
 
-    writeln!(stdout, "spread: {:.8}", s.spread)?;
+    writeln!(stdout, "spread: {:.8}", summary.spread)?;
     writeln!(stdout)?;
     writeln!(stdout, "asks (lowest price first):")?;
     writeln!(
@@ -85,7 +85,7 @@ fn render_table(s: &Summary) -> Result<()> {
         "  {:<10} {:>16} {:>16}",
         "exchange", "price", "amount"
     )?;
-    for level in &s.asks {
+    for level in &summary.asks {
         writeln!(
             stdout,
             "  {:<10} {:>16.8} {:>16.6}",
@@ -99,7 +99,7 @@ fn render_table(s: &Summary) -> Result<()> {
         "  {:<10} {:>16} {:>16}",
         "exchange", "price", "amount"
     )?;
-    for level in &s.bids {
+    for level in &summary.bids {
         writeln!(
             stdout,
             "  {:<10} {:>16.8} {:>16.6}",
