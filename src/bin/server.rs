@@ -16,6 +16,8 @@ use tonic::transport::Server;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
+const SNAPSHOT_CHANNEL_CAPACITY: usize = 32;
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::parse();
@@ -50,7 +52,7 @@ async fn main() -> Result<()> {
 }
 
 fn spawn_exchange<E: Exchange>(id: ExchangeId, exchange: E, aggregator: Arc<Aggregator>) {
-    let (snap_tx, snap_rx) = mpsc::channel(32);
+    let (snap_tx, snap_rx) = mpsc::channel(SNAPSHOT_CHANNEL_CAPACITY);
     tokio::spawn(aggregator.drain(id, snap_rx));
     tokio::spawn(run_with_reconnect(exchange, snap_tx));
 }
