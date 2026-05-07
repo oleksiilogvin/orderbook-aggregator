@@ -20,6 +20,7 @@ path = "src/bin/subscribe.rs"
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = "0.3"
 tonic = "0.12"

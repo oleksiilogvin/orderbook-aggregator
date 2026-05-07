@@ -20,6 +20,10 @@ const SNAPSHOT_CHANNEL_CAPACITY: usize = 32;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("install rustls crypto provider");
+
     let config = Config::parse();
     init_tracing(&config.log_level);
 
