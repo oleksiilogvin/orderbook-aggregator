@@ -92,7 +92,3 @@ src/bin/server.rs            # server binary
 src/bin/subscribe.rs         # demo gRPC client
 build.rs                     # tonic-build for proto
 ```
-
-## Limitations
-
-- The 5 s staleness threshold is a hard-coded const. If you need a different value for a slower-cadence venue, expose it as a CLI flag.
