@@ -1,3 +1,4 @@
+use std::array::from_fn;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,7 @@ impl Aggregator {
     pub fn new(broadcast_capacity: usize) -> Arc<Self> {
         let (summaries_tx, _rx) = broadcast::channel(broadcast_capacity);
         Arc::new(Self {
-            state: std::array::from_fn(|_| ArcSwapOption::<LiveSnapshot>::default()),
+            state: from_fn(|_| ArcSwapOption::<LiveSnapshot>::default()),
             notify: Notify::new(),
             summaries_tx,
         })

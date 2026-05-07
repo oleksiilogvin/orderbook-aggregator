@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -13,7 +14,7 @@ pub trait Exchange: Send + Sync + 'static {
     fn run(
         &self,
         out: &mpsc::Sender<Snapshot>,
-    ) -> impl std::future::Future<Output = Result<()>> + Send;
+    ) -> impl Future<Output = Result<()>> + Send;
 }
 
 #[derive(Clone, Copy, Debug)]
