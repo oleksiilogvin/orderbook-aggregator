@@ -61,7 +61,7 @@ pub async fn run_with_reconnect<E: Exchange>(exchange: E, out: mpsc::Sender<Snap
                 if started.elapsed() >= STABLE_THRESHOLD {
                     backoff.reset();
                 }
-                warn!(exchange = %id, error = %err, "feed errored, reconnecting");
+                warn!(exchange = %id, error = ?err, "feed errored, reconnecting");
             }
         }
         let delay = backoff.next_delay();
