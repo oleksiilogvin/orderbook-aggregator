@@ -31,6 +31,10 @@ impl Aggregator {
         self.tx.subscribe()
     }
 
+    pub fn sender(&self) -> broadcast::Sender<Summary> {
+        self.tx.clone()
+    }
+
     pub fn subscriber_count(&self) -> usize {
         self.tx.receiver_count()
     }
