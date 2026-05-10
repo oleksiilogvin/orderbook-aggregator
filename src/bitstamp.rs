@@ -1,16 +1,16 @@
-use anyhow::{Context, Result, anyhow};
+use std::sync::Arc;
+use std::time::Instant;
 
+use anyhow::{Context, Result, anyhow};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::{debug, info};
 
 use crate::book::{ExchangeId, Level, Snapshot};
-use crate::exchange::Exchange;
+use crate::exchange::{Exchange, SnapshotChannel};
 
 const WS_URL: &str = "wss://ws.bitstamp.net";
-const KEEP_LEVELS: usize = 20;
 
 pub struct Bitstamp {
     pair: String,
@@ -42,7 +42,7 @@ impl Exchange for Bitstamp {
         &self.pair
     }
 
-    async fn run(&self, out: &mpsc::Sender<Snapshot>) -> Result<()> {
+    async fn run(&self, out: &SnapshotChannel) -> Result<()> {
         debug!(url = WS_URL, "connecting bitstamp");
         let (ws, _resp) = connect_async(WS_URL)
             .await
@@ -67,7 +67,7 @@ impl Exchange for Bitstamp {
 
             match parse_message(bytes).context("parse bitstamp message")? {
                 BitstampMessage::OrderBook(snap) => {
-                    if out.send(snap).await.is_err() {
+                    if out.send(Some(Arc::new(snap))).is_err() {
                         debug!("bitstamp consumer dropped, exiting");
                         return Ok(());
                     }
@@ -116,22 +116,21 @@ pub fn parse_message(bytes: &[u8]) -> Result<BitstampMessage> {
             let body = env.data.ok_or_else(|| anyhow!("data event missing data field"))?;
             let bids = body.bids.ok_or_else(|| anyhow!("data event missing bids"))?;
             let asks = body.asks.ok_or_else(|| anyhow!("data event missing asks"))?;
+            let to_levels = |rows: Vec<[&str; 2]>| -> Result<Vec<Level>> {
+                rows.into_iter()
+                    .map(|[price, amount]| Level::parse_pair(ExchangeId::Bitstamp, price, amount))
+                    .collect()
+            };
             Ok(BitstampMessage::OrderBook(Snapshot {
                 bids: to_levels(bids)?,
                 asks: to_levels(asks)?,
+                received_at: Instant::now(),
             }))
         }
         "bts:subscription_succeeded" => Ok(BitstampMessage::SubscriptionSucceeded),
         "bts:request_reconnect" => Ok(BitstampMessage::Reconnect),
         _ => Ok(BitstampMessage::Other),
     }
-}
-
-fn to_levels(rows: Vec<[&str; 2]>) -> Result<Vec<Level>> {
-    rows.into_iter()
-        .take(KEEP_LEVELS)
-        .map(|[price, amount]| Level::parse_pair(ExchangeId::Bitstamp, price, amount))
-        .collect()
 }
 
 #[cfg(test)]
@@ -150,21 +149,6 @@ mod tests {
                 assert_eq!(s.asks[0].price, 0.06);
             }
             other => panic!("expected OrderBook, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn truncates_to_keep_levels() {
-        let mut bids = String::from("[");
-        for i in 0..50 {
-            if i > 0 { bids.push(','); }
-            bids.push_str(&format!(r#"["{}","1"]"#, 1.0 - i as f64 * 0.001));
-        }
-        bids.push(']');
-        let raw = format!(r#"{{"event":"data","data":{{"bids":{bids},"asks":[]}}}}"#);
-        match parse_message(raw.as_bytes()).unwrap() {
-            BitstampMessage::OrderBook(s) => assert_eq!(s.bids.len(), KEEP_LEVELS),
-            _ => panic!(),
         }
     }
 

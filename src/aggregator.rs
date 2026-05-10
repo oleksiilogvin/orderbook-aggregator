@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
-use tokio::sync::{Notify, broadcast, mpsc};
+use tokio::sync::{Notify, broadcast, watch};
 use tracing::trace;
 
 use crate::book::{ExchangeId, Level, NUM_EXCHANGES, Snapshot, Summary};
@@ -11,32 +11,27 @@ use crate::book::{ExchangeId, Level, NUM_EXCHANGES, Snapshot, Summary};
 pub const TOP_N: usize = 10;
 pub const STALE_AFTER: Duration = Duration::from_secs(5);
 
-struct LiveSnapshot {
-    snapshot: Arc<Snapshot>,
-    received_at: Instant,
-}
-
 pub struct Aggregator {
-    state: [ArcSwapOption<LiveSnapshot>; NUM_EXCHANGES],
+    state: [ArcSwapOption<Snapshot>; NUM_EXCHANGES],
     notify: Notify,
-    summaries_tx: broadcast::Sender<Summary>,
+    summaries_tx: broadcast::Sender<Arc<Summary>>,
 }
 
 impl Aggregator {
     pub fn new(broadcast_capacity: usize) -> Arc<Self> {
         let (summaries_tx, _rx) = broadcast::channel(broadcast_capacity);
         Arc::new(Self {
-            state: from_fn(|_| ArcSwapOption::<LiveSnapshot>::default()),
+            state: from_fn(|_| ArcSwapOption::<Snapshot>::default()),
             notify: Notify::new(),
             summaries_tx,
         })
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Summary> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Summary>> {
         self.summaries_tx.subscribe()
     }
 
-    pub fn sender(&self) -> broadcast::Sender<Summary> {
+    pub fn sender(&self) -> broadcast::Sender<Arc<Summary>> {
         self.summaries_tx.clone()
     }
 
@@ -44,17 +39,21 @@ impl Aggregator {
         self.summaries_tx.receiver_count()
     }
 
-    pub fn ingest(&self, id: ExchangeId, snap: Snapshot) {
-        self.state[id.index()].store(Some(Arc::new(LiveSnapshot {
-            snapshot: Arc::new(snap),
-            received_at: Instant::now(),
-        })));
+    pub fn ingest(&self, id: ExchangeId, snap: Arc<Snapshot>) {
+        self.state[id.index()].store(Some(snap));
         self.notify.notify_one();
     }
 
-    pub async fn drain(self: Arc<Self>, id: ExchangeId, mut rx: mpsc::Receiver<Snapshot>) {
-        while let Some(snap) = rx.recv().await {
-            self.ingest(id, snap);
+    pub async fn drain(
+        self: Arc<Self>,
+        id: ExchangeId,
+        mut rx: watch::Receiver<Option<Arc<Snapshot>>>,
+    ) {
+        while rx.changed().await.is_ok() {
+            let latest = rx.borrow_and_update().clone();
+            if let Some(snap) = latest {
+                self.ingest(id, snap);
+            }
         }
     }
 
@@ -62,7 +61,7 @@ impl Aggregator {
         loop {
             self.notify.notified().await;
             let summary = self.merge();
-            let _ = self.summaries_tx.send(summary);
+            let _ = self.summaries_tx.send(Arc::new(summary));
             trace!("emitted summary");
         }
     }
@@ -76,8 +75,7 @@ impl Aggregator {
             .state
             .iter()
             .filter_map(|slot| slot.load_full())
-            .filter(|live| now.duration_since(live.received_at) < STALE_AFTER)
-            .map(|live| live.snapshot.clone())
+            .filter(|snap| now.duration_since(snap.received_at) < STALE_AFTER)
             .collect();
         merge_snapshots(&snaps, TOP_N)
     }
@@ -110,7 +108,7 @@ fn take_top_n<S>(
 where
     S: Fn(&Snapshot) -> &[Level],
 {
-    let mut cursors = [0usize; NUM_EXCHANGES];
+    let mut cursors = vec![0usize; snapshots.len()];
     let mut result = Vec::with_capacity(n);
 
     while result.len() < n {
@@ -146,6 +144,7 @@ mod tests {
         Arc::new(Snapshot {
             bids: bids.iter().map(|&(exchange, price, amount)| Level::new(exchange, price, amount)).collect(),
             asks: asks.iter().map(|&(exchange, price, amount)| Level::new(exchange, price, amount)).collect(),
+            received_at: Instant::now(),
         })
     }
 
@@ -228,6 +227,26 @@ mod tests {
     }
 
     #[test]
+    fn merges_more_than_two_sources() {
+        let snaps: Vec<Arc<Snapshot>> = (0..5)
+            .map(|i| {
+                let exchange = if i % 2 == 0 { ExchangeId::Binance } else { ExchangeId::Bitstamp };
+                snap(
+                    &[(exchange, 100.0 - i as f64, 1.0)],
+                    &[(exchange, 200.0 + i as f64, 1.0)],
+                )
+            })
+            .collect();
+        let summary = merge_snapshots(&snaps, 10);
+        assert_eq!(summary.bids.len(), 5);
+        assert_eq!(summary.asks.len(), 5);
+        assert_eq!(summary.bids[0].price, 100.0);
+        assert_eq!(summary.bids[4].price, 96.0);
+        assert_eq!(summary.asks[0].price, 200.0);
+        assert_eq!(summary.asks[4].price, 204.0);
+    }
+
+    #[test]
     fn ties_broken_by_input_order_when_amount_equal() {
         let binance_snap = snap(&[(ExchangeId::Binance, 100.0, 1.0)], &[]);
         let bitstamp_snap = snap(&[(ExchangeId::Bitstamp, 100.0, 1.0)], &[]);
@@ -241,18 +260,14 @@ mod tests {
         let agg = Aggregator::new(8);
         let now = Instant::now();
 
-        agg.state[ExchangeId::Binance.index()].store(Some(Arc::new(LiveSnapshot {
-            snapshot: Arc::new(Snapshot {
-                bids: vec![Level::new(ExchangeId::Binance, 100.0, 1.0)],
-                asks: vec![Level::new(ExchangeId::Binance, 101.0, 1.0)],
-            }),
+        agg.state[ExchangeId::Binance.index()].store(Some(Arc::new(Snapshot {
+            bids: vec![Level::new(ExchangeId::Binance, 100.0, 1.0)],
+            asks: vec![Level::new(ExchangeId::Binance, 101.0, 1.0)],
             received_at: now - STALE_AFTER - Duration::from_millis(1),
         })));
-        agg.state[ExchangeId::Bitstamp.index()].store(Some(Arc::new(LiveSnapshot {
-            snapshot: Arc::new(Snapshot {
-                bids: vec![Level::new(ExchangeId::Bitstamp, 99.0, 1.0)],
-                asks: vec![Level::new(ExchangeId::Bitstamp, 102.0, 1.0)],
-            }),
+        agg.state[ExchangeId::Bitstamp.index()].store(Some(Arc::new(Snapshot {
+            bids: vec![Level::new(ExchangeId::Bitstamp, 99.0, 1.0)],
+            asks: vec![Level::new(ExchangeId::Bitstamp, 102.0, 1.0)],
             received_at: now,
         })));
 

@@ -1,12 +1,14 @@
+use std::sync::Arc;
+use std::time::Instant;
+
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use serde::Deserialize;
-use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use tracing::debug;
 
 use crate::book::{ExchangeId, Level, Snapshot};
-use crate::exchange::Exchange;
+use crate::exchange::{Exchange, SnapshotChannel};
 
 pub struct Binance {
     pair: String,
@@ -34,7 +36,7 @@ impl Exchange for Binance {
         &self.pair
     }
 
-    async fn run(&self, out: &mpsc::Sender<Snapshot>) -> Result<()> {
+    async fn run(&self, out: &SnapshotChannel) -> Result<()> {
         let url = self.url();
         debug!(%url, "connecting binance");
         let (ws, _resp) = connect_async(&url)
@@ -55,7 +57,7 @@ impl Exchange for Binance {
             };
 
             let snap = parse_depth(bytes).context("parse binance depth")?;
-            if out.send(snap).await.is_err() {
+            if out.send(Some(Arc::new(snap))).is_err() {
                 debug!("binance consumer dropped, exiting");
                 return Ok(());
             }
@@ -82,6 +84,7 @@ pub fn parse_depth(bytes: &[u8]) -> Result<Snapshot> {
     Ok(Snapshot {
         bids: to_levels(w.bids)?,
         asks: to_levels(w.asks)?,
+        received_at: Instant::now(),
     })
 }
 

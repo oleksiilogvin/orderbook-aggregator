@@ -1,4 +1,5 @@
 use std::pin::Pin;
+use std::sync::Arc;
 
 use futures_util::{Stream, StreamExt};
 use tokio::sync::broadcast;
@@ -13,11 +14,11 @@ use crate::proto::{
 };
 
 pub struct GrpcService {
-    summaries_tx: broadcast::Sender<DomainSummary>,
+    summaries_tx: broadcast::Sender<Arc<DomainSummary>>,
 }
 
 impl GrpcService {
-    pub fn new(summaries_tx: broadcast::Sender<DomainSummary>) -> Self {
+    pub fn new(summaries_tx: broadcast::Sender<Arc<DomainSummary>>) -> Self {
         Self { summaries_tx }
     }
 }
@@ -34,7 +35,7 @@ impl OrderbookAggregator for GrpcService {
         debug!(active = self.summaries_tx.receiver_count(), "new gRPC subscriber");
         let stream = BroadcastStream::new(rx).filter_map(|r| async move {
             match r {
-                Ok(s) => Some(Ok(domain_to_proto(s))),
+                Ok(s) => Some(Ok(domain_to_proto(&s))),
                 Err(BroadcastStreamRecvError::Lagged(n)) => {
                     debug!(missed = n, "subscriber lagged, dropping summaries");
                     None
@@ -45,15 +46,15 @@ impl OrderbookAggregator for GrpcService {
     }
 }
 
-pub fn domain_to_proto(s: DomainSummary) -> PbSummary {
+pub fn domain_to_proto(s: &DomainSummary) -> PbSummary {
     PbSummary {
         spread: s.spread.unwrap_or(0.0),
-        bids: s.bids.into_iter().map(level_to_proto).collect(),
-        asks: s.asks.into_iter().map(level_to_proto).collect(),
+        bids: s.bids.iter().map(level_to_proto).collect(),
+        asks: s.asks.iter().map(level_to_proto).collect(),
     }
 }
 
-fn level_to_proto(l: DomainLevel) -> PbLevel {
+fn level_to_proto(l: &DomainLevel) -> PbLevel {
     PbLevel {
         exchange: l.exchange.as_str().to_owned(),
         price: l.price,
@@ -73,7 +74,7 @@ mod tests {
             bids: vec![DomainLevel::new(ExchangeId::Binance, 100.0, 1.0)],
             asks: vec![DomainLevel::new(ExchangeId::Bitstamp, 101.5, 2.0)],
         };
-        let p = domain_to_proto(s);
+        let p = domain_to_proto(&s);
         assert_eq!(p.spread, 1.5);
         assert_eq!(p.bids.len(), 1);
         assert_eq!(p.bids[0].exchange, "binance");
@@ -84,7 +85,7 @@ mod tests {
     #[test]
     fn empty_spread_becomes_zero() {
         let s = DomainSummary { spread: None, bids: vec![], asks: vec![] };
-        let p = domain_to_proto(s);
+        let p = domain_to_proto(&s);
         assert_eq!(p.spread, 0.0);
         assert!(p.bids.is_empty());
         assert!(p.asks.is_empty());

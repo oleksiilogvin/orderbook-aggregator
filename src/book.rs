@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 
@@ -55,16 +56,11 @@ impl Level {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Snapshot {
     pub bids: Vec<Level>,
     pub asks: Vec<Level>,
-}
-
-impl Snapshot {
-    pub fn is_empty(&self) -> bool {
-        self.bids.is_empty() && self.asks.is_empty()
-    }
+    pub received_at: Instant,
 }
 
 #[derive(Clone, Debug, Default)]

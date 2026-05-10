@@ -11,12 +11,10 @@ use orderbook_aggregator::config::Config;
 use orderbook_aggregator::exchange::{Exchange, run_with_reconnect};
 use orderbook_aggregator::grpc::GrpcService;
 use orderbook_aggregator::proto::orderbook_aggregator_server::OrderbookAggregatorServer;
-use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tonic::transport::Server;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-
-const SNAPSHOT_CHANNEL_CAPACITY: usize = 32;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -56,7 +54,7 @@ async fn main() -> Result<()> {
 }
 
 fn spawn_exchange<E: Exchange>(id: ExchangeId, exchange: E, aggregator: Arc<Aggregator>) {
-    let (snap_tx, snap_rx) = mpsc::channel(SNAPSHOT_CHANNEL_CAPACITY);
+    let (snap_tx, snap_rx) = watch::channel(None);
     tokio::spawn(aggregator.drain(id, snap_rx));
     tokio::spawn(run_with_reconnect(exchange, snap_tx));
 }

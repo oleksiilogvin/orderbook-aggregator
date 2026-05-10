@@ -68,6 +68,8 @@ cargo fmt --check
 
 All parsers, the merge logic, the spread computation, the proto conversion, and the CLI normaliser are covered by inline unit tests. End-to-end correctness is verified by running the server against the live exchange feeds and inspecting the subscribed stream.
 
+Hot-path microbenchmarks (criterion) live in `benches/hot_path.rs`. Run with `cargo bench`. See [BENCHMARKS.md](BENCHMARKS.md) for the numbers and the architectural trade-offs they justify.
+
 ## Design notes
 
 - **No sort on ingestion.** Both WS endpoints (`<pair>@depth20@100ms` on Binance, `order_book_<pair>` on Bitstamp) deliver pre-sorted snapshots. Per-exchange state is held in an `ArcSwapOption<LiveSnapshot>` (the snapshot plus its ingest `Instant`) and overwritten on each frame.

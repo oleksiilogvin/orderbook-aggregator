@@ -1,11 +1,14 @@
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::book::{ExchangeId, Snapshot};
+
+pub type SnapshotChannel = watch::Sender<Option<Arc<Snapshot>>>;
 
 pub trait Exchange: Send + Sync + 'static {
     fn id(&self) -> ExchangeId;
@@ -13,7 +16,7 @@ pub trait Exchange: Send + Sync + 'static {
 
     fn run(
         &self,
-        out: &mpsc::Sender<Snapshot>,
+        out: &SnapshotChannel,
     ) -> impl Future<Output = Result<()>> + Send;
 }
 
@@ -46,7 +49,7 @@ impl Default for Backoff {
     }
 }
 
-pub async fn run_with_reconnect<E: Exchange>(exchange: E, out: mpsc::Sender<Snapshot>) {
+pub async fn run_with_reconnect<E: Exchange>(exchange: E, out: SnapshotChannel) {
     const STABLE_THRESHOLD: Duration = Duration::from_secs(30);
 
     let id = exchange.id();
