@@ -44,9 +44,8 @@ impl Aggregator {
             exchange = %id,
             bids_n = snap.bids.len(),
             asks_n = snap.asks.len(),
-            top_bids = %format_prices(&snap.bids, 3),
-            top_asks = %format_prices(&snap.asks, 3),
-            "recv"
+            "recv\n{}",
+            format_snapshot_table(&snap, 5)
         );
         self.state[id.index()].store(Some(snap));
         self.notify.notify_one();
@@ -71,10 +70,9 @@ impl Aggregator {
             let summary = self.merge();
             debug!(
                 sources = %format_sources(&summary),
-                top_bids = %format_tagged(&summary.bids, 3),
-                top_asks = %format_tagged(&summary.asks, 3),
                 spread = ?summary.spread,
-                "emit"
+                "emit\n{}",
+                format_summary_table(&summary, 5)
             );
             let _ = self.summaries_tx.send(Arc::new(summary));
             trace!("emitted summary");
@@ -96,27 +94,51 @@ impl Aggregator {
     }
 }
 
-fn format_prices(levels: &[Level], take: usize) -> String {
-    let mut out = String::from("[");
-    for (i, level) in levels.iter().take(take).enumerate() {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        out.push_str(&format!("{}", level.price));
+fn format_snapshot_table(snap: &Snapshot, take: usize) -> String {
+    let mut out = String::from("\n");
+    out.push_str("           BIDS                       ASKS\n");
+    out.push_str("    price        amount        price        amount\n");
+    let rows = snap.bids.len().min(take).max(snap.asks.len().min(take));
+    for i in 0..rows {
+        let bid = match snap.bids.get(i) {
+            Some(l) => format!("{:>10.8} {:>10.6}", l.price, l.amount),
+            None => format!("{:>10} {:>10}", "", ""),
+        };
+        let ask = match snap.asks.get(i) {
+            Some(l) => format!("{:>10.8} {:>10.6}", l.price, l.amount),
+            None => format!("{:>10} {:>10}", "", ""),
+        };
+        out.push_str(&format!("    {}     {}\n", bid, ask));
     }
-    out.push(']');
     out
 }
 
-fn format_tagged(levels: &[Level], take: usize) -> String {
-    let mut out = String::from("[");
-    for (i, level) in levels.iter().take(take).enumerate() {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        out.push_str(&format!("{}({})", level.price, level.exchange.as_str()));
+fn format_summary_table(summary: &Summary, take: usize) -> String {
+    let mut out = String::from("\n");
+    out.push_str("         BIDS (merged)                          ASKS (merged)\n");
+    out.push_str("   exch         price        amount      exch         price        amount\n");
+    let rows = summary.bids.len().min(take).max(summary.asks.len().min(take));
+    for i in 0..rows {
+        let bid = match summary.bids.get(i) {
+            Some(l) => format!(
+                "{:<8} {:>10.8} {:>10.6}",
+                l.exchange.as_str(),
+                l.price,
+                l.amount
+            ),
+            None => format!("{:<8} {:>10} {:>10}", "", "", ""),
+        };
+        let ask = match summary.asks.get(i) {
+            Some(l) => format!(
+                "{:<8} {:>10.8} {:>10.6}",
+                l.exchange.as_str(),
+                l.price,
+                l.amount
+            ),
+            None => format!("{:<8} {:>10} {:>10}", "", "", ""),
+        };
+        out.push_str(&format!("   {}     {}\n", bid, ask));
     }
-    out.push(']');
     out
 }
 
