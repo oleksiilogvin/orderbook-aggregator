@@ -95,33 +95,41 @@ fn render_table(summary: &Summary, seq: u64, elapsed: Duration) -> Result<()> {
     writeln!(stdout, "{}", divider(seq, elapsed))?;
     writeln!(stdout, "spread: {:.8}", summary.spread)?;
     writeln!(stdout)?;
-    writeln!(stdout, "asks (lowest price first):")?;
+
+    let half_width = 10 + 1 + 14 + 1 + 14;
+
     writeln!(
         stdout,
-        "  {:<10} {:>16} {:>16}",
-        "exchange", "price", "amount"
+        "{:^width$}     {:^width$}",
+        "BIDS (high to low)",
+        "ASKS (low to high)",
+        width = half_width
     )?;
-    for level in &summary.asks {
-        writeln!(
-            stdout,
-            "  {:<10} {:>16.8} {:>16.6}",
-            level.exchange, level.price, level.amount
-        )?;
-    }
-    writeln!(stdout)?;
-    writeln!(stdout, "bids (highest price first):")?;
     writeln!(
         stdout,
-        "  {:<10} {:>16} {:>16}",
-        "exchange", "price", "amount"
+        "{:<10} {:>14} {:>14}     {:<10} {:>14} {:>14}",
+        "exchange", "price", "amount", "exchange", "price", "amount"
     )?;
-    for level in &summary.bids {
-        writeln!(
-            stdout,
-            "  {:<10} {:>16.8} {:>16.6}",
-            level.exchange, level.price, level.amount
-        )?;
+
+    let rows = summary.bids.len().max(summary.asks.len());
+    for i in 0..rows {
+        let bid_part = match summary.bids.get(i) {
+            Some(level) => format!(
+                "{:<10} {:>14.8} {:>14.6}",
+                level.exchange, level.price, level.amount
+            ),
+            None => format!("{:<10} {:>14} {:>14}", "", "", ""),
+        };
+        let ask_part = match summary.asks.get(i) {
+            Some(level) => format!(
+                "{:<10} {:>14.8} {:>14.6}",
+                level.exchange, level.price, level.amount
+            ),
+            None => format!("{:<10} {:>14} {:>14}", "", "", ""),
+        };
+        writeln!(stdout, "{}     {}", bid_part, ask_part)?;
     }
+
     stdout.flush()?;
     Ok(())
 }
