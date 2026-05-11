@@ -129,6 +129,8 @@ fn render_table(summary: &Summary, seq: u64, elapsed: Duration) -> Result<()> {
         };
         writeln!(stdout, "{}     {}", bid_part, ask_part)?;
     }
+    let full_width = half_width * 2 + 5;
+    writeln!(stdout, "{}", "-".repeat(full_width))?;
 
     stdout.flush()?;
     Ok(())
