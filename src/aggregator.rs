@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
 use tokio::sync::{Notify, broadcast, watch};
-use tracing::trace;
+use tracing::{debug, trace};
 
 use crate::book::{ExchangeId, Level, NUM_EXCHANGES, Snapshot, Summary};
 
@@ -40,6 +40,14 @@ impl Aggregator {
     }
 
     pub fn ingest(&self, id: ExchangeId, snap: Arc<Snapshot>) {
+        debug!(
+            exchange = %id,
+            bids_n = snap.bids.len(),
+            asks_n = snap.asks.len(),
+            top_bids = %format_prices(&snap.bids, 3),
+            top_asks = %format_prices(&snap.asks, 3),
+            "recv"
+        );
         self.state[id.index()].store(Some(snap));
         self.notify.notify_one();
     }
@@ -61,6 +69,13 @@ impl Aggregator {
         loop {
             self.notify.notified().await;
             let summary = self.merge();
+            debug!(
+                sources = %format_sources(&summary),
+                top_bids = %format_tagged(&summary.bids, 3),
+                top_asks = %format_tagged(&summary.asks, 3),
+                spread = ?summary.spread,
+                "emit"
+            );
             let _ = self.summaries_tx.send(Arc::new(summary));
             trace!("emitted summary");
         }
@@ -78,6 +93,47 @@ impl Aggregator {
             .filter(|snap| now.duration_since(snap.received_at) < STALE_AFTER)
             .collect();
         merge_snapshots(&snaps, TOP_N)
+    }
+}
+
+fn format_prices(levels: &[Level], take: usize) -> String {
+    let mut out = String::from("[");
+    for (i, level) in levels.iter().take(take).enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&format!("{}", level.price));
+    }
+    out.push(']');
+    out
+}
+
+fn format_tagged(levels: &[Level], take: usize) -> String {
+    let mut out = String::from("[");
+    for (i, level) in levels.iter().take(take).enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&format!("{}({})", level.price, level.exchange.as_str()));
+    }
+    out.push(']');
+    out
+}
+
+fn format_sources(summary: &Summary) -> String {
+    let mut seen = [false; NUM_EXCHANGES];
+    for level in summary.bids.iter().chain(summary.asks.iter()) {
+        seen[level.exchange.index()] = true;
+    }
+    let names: Vec<&str> = ExchangeId::ALL
+        .iter()
+        .filter(|id| seen[id.index()])
+        .map(|id| id.as_str())
+        .collect();
+    if names.is_empty() {
+        String::from("none")
+    } else {
+        names.join(",")
     }
 }
 
