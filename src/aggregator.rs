@@ -7,6 +7,7 @@ use tokio::sync::{Notify, broadcast, watch};
 use tracing::{debug, trace};
 
 use crate::book::{ExchangeId, Level, NUM_EXCHANGES, Snapshot, Summary};
+use crate::trace_format;
 
 pub const TOP_N: usize = 10;
 pub const STALE_AFTER: Duration = Duration::from_secs(5);
@@ -45,7 +46,7 @@ impl Aggregator {
             bids_n = snap.bids.len(),
             asks_n = snap.asks.len(),
             "recv\n{}",
-            format_snapshot_table(&snap, 5)
+            trace_format::snapshot_table(&snap, 5)
         );
         self.state[id.index()].store(Some(snap));
         self.notify.notify_one();
@@ -69,10 +70,10 @@ impl Aggregator {
             self.notify.notified().await;
             let summary = self.merge();
             debug!(
-                sources = %format_sources(&summary),
+                sources = %trace_format::sources(&summary),
                 spread = ?summary.spread,
                 "emit\n{}",
-                format_summary_table(&summary, 5)
+                trace_format::summary_table(&summary, 5)
             );
             let _ = self.summaries_tx.send(Arc::new(summary));
             trace!("emitted summary");
@@ -91,71 +92,6 @@ impl Aggregator {
             .filter(|snap| now.duration_since(snap.received_at) < STALE_AFTER)
             .collect();
         merge_snapshots(&snaps, TOP_N)
-    }
-}
-
-fn format_snapshot_table(snap: &Snapshot, take: usize) -> String {
-    let mut out = String::from("\n");
-    out.push_str("           BIDS                       ASKS\n");
-    out.push_str("    price        amount        price        amount\n");
-    let rows = snap.bids.len().min(take).max(snap.asks.len().min(take));
-    for i in 0..rows {
-        let bid = match snap.bids.get(i) {
-            Some(l) => format!("{:>10.8} {:>10.6}", l.price, l.amount),
-            None => format!("{:>10} {:>10}", "", ""),
-        };
-        let ask = match snap.asks.get(i) {
-            Some(l) => format!("{:>10.8} {:>10.6}", l.price, l.amount),
-            None => format!("{:>10} {:>10}", "", ""),
-        };
-        out.push_str(&format!("    {}     {}\n", bid, ask));
-    }
-    out
-}
-
-fn format_summary_table(summary: &Summary, take: usize) -> String {
-    let mut out = String::from("\n");
-    out.push_str("         BIDS (merged)                          ASKS (merged)\n");
-    out.push_str("   exch         price        amount      exch         price        amount\n");
-    let rows = summary.bids.len().min(take).max(summary.asks.len().min(take));
-    for i in 0..rows {
-        let bid = match summary.bids.get(i) {
-            Some(l) => format!(
-                "{:<8} {:>10.8} {:>10.6}",
-                l.exchange.as_str(),
-                l.price,
-                l.amount
-            ),
-            None => format!("{:<8} {:>10} {:>10}", "", "", ""),
-        };
-        let ask = match summary.asks.get(i) {
-            Some(l) => format!(
-                "{:<8} {:>10.8} {:>10.6}",
-                l.exchange.as_str(),
-                l.price,
-                l.amount
-            ),
-            None => format!("{:<8} {:>10} {:>10}", "", "", ""),
-        };
-        out.push_str(&format!("   {}     {}\n", bid, ask));
-    }
-    out
-}
-
-fn format_sources(summary: &Summary) -> String {
-    let mut seen = [false; NUM_EXCHANGES];
-    for level in summary.bids.iter().chain(summary.asks.iter()) {
-        seen[level.exchange.index()] = true;
-    }
-    let names: Vec<&str> = ExchangeId::ALL
-        .iter()
-        .filter(|id| seen[id.index()])
-        .map(|id| id.as_str())
-        .collect();
-    if names.is_empty() {
-        String::from("none")
-    } else {
-        names.join(",")
     }
 }
 
