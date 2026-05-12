@@ -15,29 +15,14 @@ pub const STALE_AFTER: Duration = Duration::from_secs(5);
 pub struct Aggregator {
     state: [ArcSwapOption<Snapshot>; NUM_EXCHANGES],
     notify: Notify,
-    summaries_tx: broadcast::Sender<Arc<Summary>>,
 }
 
 impl Aggregator {
-    pub fn new(broadcast_capacity: usize) -> Arc<Self> {
-        let (summaries_tx, _rx) = broadcast::channel(broadcast_capacity);
+    pub fn new() -> Arc<Self> {
         Arc::new(Self {
             state: from_fn(|_| ArcSwapOption::<Snapshot>::default()),
             notify: Notify::new(),
-            summaries_tx,
         })
-    }
-
-    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Summary>> {
-        self.summaries_tx.subscribe()
-    }
-
-    pub fn sender(&self) -> broadcast::Sender<Arc<Summary>> {
-        self.summaries_tx.clone()
-    }
-
-    pub fn subscriber_count(&self) -> usize {
-        self.summaries_tx.receiver_count()
     }
 
     pub fn ingest(&self, id: ExchangeId, snap: Arc<Snapshot>) {
@@ -65,7 +50,7 @@ impl Aggregator {
         }
     }
 
-    pub async fn run_emitter(self: Arc<Self>) {
+    pub async fn run_emitter(self: Arc<Self>, summaries_tx: broadcast::Sender<Arc<Summary>>) {
         loop {
             self.notify.notified().await;
             let summary = self.merge();
@@ -75,7 +60,7 @@ impl Aggregator {
                 "emit\n{}",
                 trace_format::summary_table(&summary, 5)
             );
-            let _ = self.summaries_tx.send(Arc::new(summary));
+            let _ = summaries_tx.send(Arc::new(summary));
             trace!("emitted summary");
         }
     }
@@ -271,7 +256,7 @@ mod tests {
 
     #[test]
     fn merge_filters_stale_snapshots() {
-        let agg = Aggregator::new(8);
+        let agg = Aggregator::new();
         let now = Instant::now();
 
         agg.state[ExchangeId::Binance.index()].store(Some(Arc::new(Snapshot {

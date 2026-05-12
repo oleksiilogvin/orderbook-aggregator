@@ -6,12 +6,12 @@ use clap::Parser;
 use orderbook_aggregator::aggregator::Aggregator;
 use orderbook_aggregator::binance::Binance;
 use orderbook_aggregator::bitstamp::Bitstamp;
-use orderbook_aggregator::book::ExchangeId;
+use orderbook_aggregator::book::{ExchangeId};
 use orderbook_aggregator::config::Config;
 use orderbook_aggregator::exchange::{Exchange, run_with_reconnect};
 use orderbook_aggregator::grpc::GrpcService;
 use orderbook_aggregator::proto::orderbook_aggregator_server::OrderbookAggregatorServer;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tonic::transport::Server;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -32,14 +32,16 @@ async fn main() -> Result<()> {
 
     info!(pair = %pair, %addr, "starting orderbook-aggregator");
 
-    let aggregator = Aggregator::new(config.broadcast_capacity);
+    let aggregator = Aggregator::new();
 
     spawn_exchange(ExchangeId::Binance, Binance::new(pair.clone()), aggregator.clone());
     spawn_exchange(ExchangeId::Bitstamp, Bitstamp::new(pair.clone()), aggregator.clone());
 
-    tokio::spawn(aggregator.clone().run_emitter());
+    let (summaries_tx, _rx) = broadcast::channel(config.broadcast_capacity);
 
-    let service = GrpcService::new(aggregator.sender());
+    tokio::spawn(aggregator.clone().run_emitter(summaries_tx.clone()));
+
+    let service = GrpcService::new(summaries_tx);
 
     Server::builder()
         .add_service(OrderbookAggregatorServer::new(service))

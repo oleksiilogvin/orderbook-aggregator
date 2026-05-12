@@ -400,7 +400,7 @@ fn bench_grpc_encode_per_subscriber(c: &mut Criterion) {
 
 fn bench_ingest(c: &mut Criterion) {
     let snap = synth_snapshot(ExchangeId::Binance, 20, 0.028710, 0.028720);
-    let agg = Aggregator::new(64);
+    let agg = Aggregator::new();
     c.bench_function("ingest_single", |b| {
         b.iter(|| {
             agg.ingest(ExchangeId::Binance, black_box(snap.clone()));
