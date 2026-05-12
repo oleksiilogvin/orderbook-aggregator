@@ -8,6 +8,9 @@ use tracing::{info, warn};
 
 use crate::book::{ExchangeId, Snapshot};
 
+pub mod binance;
+pub mod bitstamp;
+
 pub type SnapshotChannel = watch::Sender<Option<Arc<Snapshot>>>;
 
 pub trait Exchange: Send + Sync + 'static {

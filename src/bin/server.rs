@@ -4,13 +4,14 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use clap::Parser;
 use orderbook_aggregator::aggregator::Aggregator;
-use orderbook_aggregator::binance::Binance;
-use orderbook_aggregator::bitstamp::Bitstamp;
-use orderbook_aggregator::book::{ExchangeId};
+use orderbook_aggregator::book::ExchangeId;
 use orderbook_aggregator::config::Config;
-use orderbook_aggregator::exchange::{Exchange, run_with_reconnect};
+use orderbook_aggregator::exchange::binance::Binance;
+use orderbook_aggregator::exchange::bitstamp::Bitstamp;
+use orderbook_aggregator::exchange::{run_with_reconnect, Exchange};
 use orderbook_aggregator::grpc::GrpcService;
 use orderbook_aggregator::proto::orderbook_aggregator_server::OrderbookAggregatorServer;
+use orderbook_aggregator::publisher::run_publisher;
 use tokio::sync::{broadcast, watch};
 use tonic::transport::Server;
 use tracing::info;
@@ -39,7 +40,7 @@ async fn main() -> Result<()> {
 
     let (summaries_tx, _rx) = broadcast::channel(config.broadcast_capacity);
 
-    tokio::spawn(aggregator.clone().run_emitter(summaries_tx.clone()));
+    tokio::spawn(run_publisher(aggregator, summaries_tx.clone()));
 
     let service = GrpcService::new(summaries_tx);
 

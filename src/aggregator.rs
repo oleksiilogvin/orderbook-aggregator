@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
-use tokio::sync::{Notify, broadcast, watch};
-use tracing::{debug, trace};
+use tokio::sync::{watch, Notify};
+use tracing::debug;
 
-use crate::book::{ExchangeId, Level, NUM_EXCHANGES, Snapshot, Summary};
+use crate::book::{ExchangeId, Level, Snapshot, Summary, NUM_EXCHANGES};
 use crate::trace_format;
 
 pub const TOP_N: usize = 10;
@@ -50,22 +50,8 @@ impl Aggregator {
         }
     }
 
-    pub async fn run_emitter(self: Arc<Self>, summaries_tx: broadcast::Sender<Arc<Summary>>) {
-        loop {
-            self.notify.notified().await;
-            let summary = self.merge();
-            debug!(
-                sources = %trace_format::sources(&summary),
-                spread = ?summary.spread,
-                "emit\n{}",
-                trace_format::summary_table(&summary, 5)
-            );
-            let _ = summaries_tx.send(Arc::new(summary));
-            trace!("emitted summary");
-        }
-    }
-
-    pub fn merge(&self) -> Summary {
+    pub async fn next_summary(&self) -> Summary {
+        self.notify.notified().await;
         self.merge_at(Instant::now())
     }
 
